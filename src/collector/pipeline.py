@@ -32,3 +32,10 @@ def run_pipeline() -> None:
 
 if __name__ == "__main__":
     run_pipeline()
+
+# GitHubブラウザでの直接プレビュー用に直近100行をCSVでも出力
+import pandas as pd
+from pathlib import Path
+parquet_path = Path("data/raw/tokyo_transit_weather.parquet")
+if parquet_path.exists():
+    pd.read_parquet(parquet_path).tail(100).to_csv("data/raw/latest_preview.csv", index=False)
