@@ -1,0 +1,15 @@
+{
+  "total_samples": 416,
+  "positive_delay_samples": 183,
+  "mae": 8.199,
+  "is_ml_ready": false,
+  "feature_cols": [
+    "precipitation",
+    "wind_gusts_10m",
+    "weather_code",
+    "hour",
+    "dayofweek",
+    "elevated_ratio",
+    "river_bridge_flag"
+  ]
+}

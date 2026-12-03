@@ -7,3 +7,5 @@ lightgbm>=4.3.0
 scikit-learn>=1.4.0
 streamlit>=1.32.0
 pytest>=8.0.0
+scikit-learn
+joblib
