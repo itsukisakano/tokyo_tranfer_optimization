@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 import joblib
-import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error
@@ -11,7 +10,6 @@ RAW_PARQUET_PATH = Path("data/raw/tokyo_transit_weather.parquet")
 MODEL_OUTPUT_PATH = Path("models/delay_model.joblib")
 METADATA_OUTPUT_PATH = Path("models/model_metadata.json")
 
-# 路線の物理構造マスタ（MLの特徴量としても使用）
 LINE_STRUCTURE = {
     "JR-East.ChuoRapid": (0.85, 1),
     "JR-East.Yamanote": (0.75, 0),
@@ -43,11 +41,33 @@ FEATURE_COLS = [
     "river_bridge_flag",
 ]
 
+# 天候では予測不可能な突発事故・外部ショック（ラベル汚染防止のため除外）
+NON_WEATHER_KEYWORDS = [
+    "人身事故",
+    "人立入",
+    "動物",
+    "車両故障",
+    "信号機故障",
+    "急病人",
+    "荷物",
+    "異音",
+    "停電",
+    "踏切",
+]
+
+
+def _get_status_text(row: pd.Series) -> str:
+    status_cols = [c for c in row.index if "status" in c.lower() or "text" in c.lower()]
+    return " ".join(str(row[c]) for c in status_cols if pd.notna(row[c]))
+
+
+def _is_non_weather_incident(row: pd.Series) -> bool:
+    text = _get_status_text(row)
+    return any(kw in text for kw in NON_WEATHER_KEYWORDS)
+
 
 def _extract_target_delay(row: pd.Series) -> float:
-    """運行ステータス文字列から目的変数（遅延分数）を抽出する"""
-    status_cols = [c for c in row.index if "status" in c.lower() or "text" in c.lower()]
-    text = " ".join(str(row[c]) for c in status_cols if pd.notna(row[c]))
+    text = _get_status_text(row)
     if any(k in text for k in ["見合わせ", "運休", "不通"]):
         return 60.0
     if "遅延" in text:
@@ -82,17 +102,19 @@ def train_and_evaluate() -> dict:
         raise FileNotFoundError(f"Dataset not found: {RAW_PARQUET_PATH}")
 
     df = pd.read_parquet(RAW_PARQUET_PATH)
-    # 気象データが完全に欠損している行は学習から除外
     if "weather_source" in df.columns:
         df = df[df["weather_source"] != "unavailable"].copy()
+
+    # 非気象要因の突発遅延を除外
+    non_weather_mask = df.apply(_is_non_weather_incident, axis=1)
+    excluded_count = int(non_weather_mask.sum())
+    df = df[~non_weather_mask].copy()
 
     X = build_features(df)
     y = df.apply(_extract_target_delay, axis=1)
 
     positive_samples = int((y > 0).sum())
     total_samples = len(df)
-
-    # 遅延サンプルが十分（例: 20件以上）溜まっているか判定
     is_ml_ready = total_samples >= 500 and positive_samples >= 20
 
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
@@ -107,6 +129,7 @@ def train_and_evaluate() -> dict:
 
     metadata = {
         "total_samples": total_samples,
+        "excluded_non_weather_samples": excluded_count,
         "positive_delay_samples": positive_samples,
         "mae": round(mae, 3),
         "is_ml_ready": is_ml_ready,
