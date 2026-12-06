@@ -1,0 +1,44 @@
+name: Weekly ML Model Retraining
+
+on:
+  schedule:
+    # 毎週日曜日の UTC 18:00（日本時間 月曜 03:00）に自動再学習
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run model training and evaluation
+        run: |
+          python -m src.model.train
+
+      - name: Commit and push updated model artifacts
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add models/delay_model.joblib models/model_metadata.json
+          if git diff --staged --quiet; then
+            echo "No changes in model artifacts."
+          else
+            git commit -m "Auto-retrain transit delay prediction model"
+            git push
+          fi
